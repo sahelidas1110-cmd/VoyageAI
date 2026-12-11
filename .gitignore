@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+chroma_db/
+
+# Local database files and backups
+*.db
+*.db-shm
+*.db-wal
