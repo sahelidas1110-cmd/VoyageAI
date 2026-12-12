@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1-mini"
 
+    tavily_api_key: str = ""
+
     langsmith_api_key: str = ""
     langsmith_tracing: bool = False
 
