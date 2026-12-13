@@ -57,7 +57,7 @@ class VoyageAIState(TypedDict, total=False):
         "rejected",
     ]
     clarification_questions: list[str]
-    user_response: str | None
+    user_response: str | dict | None
 
     # Error handling and observability
     error_message: str | None

@@ -11,8 +11,13 @@ from voyageai.database.repository import (
     delete_travel_request,
     get_travel_request_by_id,
     update_travel_request,
+    get_all_travel_requests,
 )
 from voyageai.schemas.travel import TravelRequest
+
+from datetime import timedelta
+
+from voyageai.api.schemas import TravelRequestUpdate
 
 
 def create_travel_request_service(
@@ -83,8 +88,62 @@ def update_travel_request_service(
     request_id: int,
     update_data: dict[str, object],
 ) -> TravelRequestModel | None:
-    """Update an existing travel request."""
-    return update_travel_request(db, request_id, update_data)
+    """Validate and update an existing travel request."""
+
+    travel_request = get_travel_request_by_id(db, request_id)
+
+    if travel_request is None:
+        return None
+
+    # Reject null values for fields that cannot be null.
+    nullable_fields = {
+        "start_date",
+        "end_date",
+        "total_budget",
+        "currency",
+        "travel_pace",
+        "budget_preference",
+        "accommodation_budget",
+        "departure_location",
+        "return_location",
+    }
+
+    for field, value in update_data.items():
+        if value is None and field not in nullable_fields:
+            raise ValueError(f"{field} cannot be null.")
+
+    # Convert enum values into strings for database storage.
+    normalized_data = {
+        field: (
+            [item.value for item in value]
+            if isinstance(value, list) and value and hasattr(value[0], "value")
+            else value.value
+            if hasattr(value, "value")
+            else value
+        )
+        for field, value in update_data.items()
+    }
+
+    # Validate the resulting dates and duration together.
+    start_date = normalized_data.get(
+        "start_date", travel_request.start_date
+    )
+    end_date = normalized_data.get(
+        "end_date", travel_request.end_date
+    )
+    duration = normalized_data.get(
+        "trip_duration_days", travel_request.trip_duration_days
+    )
+
+    if start_date is not None and end_date is not None:
+        calculated_duration = (end_date - start_date).days + 1
+
+        if calculated_duration != duration:
+            raise ValueError(
+                "Trip duration must match the inclusive date range."
+            )
+
+    return update_travel_request(db, request_id, normalized_data)
 
 
 def delete_travel_request_service(
@@ -93,3 +152,16 @@ def delete_travel_request_service(
 ) -> bool:
     """Delete a travel request by its ID."""
     return delete_travel_request(db, request_id)
+
+def get_all_travel_requests_service(
+    db: Session,
+    skip: int = 0,
+    limit: int = 100,
+) -> list[TravelRequestModel]:
+    """Retrieve travel requests with pagination."""
+
+    return get_all_travel_requests(
+        db=db,
+        skip=skip,
+        limit=limit,
+    )

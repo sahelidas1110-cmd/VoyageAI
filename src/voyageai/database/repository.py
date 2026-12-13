@@ -2,7 +2,10 @@ from collections.abc import Mapping
 
 from sqlalchemy.orm import Session
 
-from voyageai.database.models import TravelRequestModel
+from voyageai.database.models import (
+    TravelRequestModel,
+    WorkflowExecutionModel,
+)
 
 UPDATABLE_TRAVEL_REQUEST_FIELDS = frozenset(
     {
@@ -113,3 +116,49 @@ def update_travel_request(
     db.refresh(travel_request)
 
     return travel_request
+
+def create_workflow_execution(
+    db: Session,
+    workflow_execution: WorkflowExecutionModel,
+) -> WorkflowExecutionModel:
+    """Create and persist a workflow execution."""
+
+    db.add(workflow_execution)
+    db.commit()
+    db.refresh(workflow_execution)
+
+    return workflow_execution
+
+
+def get_workflow_execution_by_id(
+    db: Session,
+    execution_id: int,
+) -> WorkflowExecutionModel | None:
+    """Retrieve a workflow execution by its ID."""
+
+    return db.get(WorkflowExecutionModel, execution_id)
+
+
+def update_workflow_execution(
+    db: Session,
+    execution_id: int,
+    status: str,
+    error_message: str | None = None,
+) -> WorkflowExecutionModel | None:
+    """Update the status of a workflow execution."""
+
+    workflow_execution = db.get(
+        WorkflowExecutionModel,
+        execution_id,
+    )
+
+    if workflow_execution is None:
+        return None
+
+    workflow_execution.status = status
+    workflow_execution.error_message = error_message
+
+    db.commit()
+    db.refresh(workflow_execution)
+
+    return workflow_execution
