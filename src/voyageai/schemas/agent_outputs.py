@@ -185,6 +185,7 @@ class ReviewResult(BaseModel):
         description="Whether the itinerary is practically feasible."
     )
 
+
 class SupervisorDecision(BaseModel):
     """Structured decision made by the Supervisor Agent."""
 
@@ -210,4 +211,24 @@ class SupervisorDecision(BaseModel):
     requires_user_input: bool = Field(
         default=False,
         description="Whether the workflow needs additional user input."
+    )
+
+    requires_user_approval: bool = Field(
+        default=False,
+        description="Whether the user must explicitly approve a proposed travel plan."
+    )
+
+    clarification_questions: list[str] = Field(
+        default_factory=list,
+        description="Questions to ask when essential travel information is missing."
+    )
+
+    revision_target: Literal[
+        "research",
+        "itinerary",
+        "budget",
+        None,
+    ] = Field(
+        default=None,
+        description="The agent whose previous output needs revision, if applicable."
     )

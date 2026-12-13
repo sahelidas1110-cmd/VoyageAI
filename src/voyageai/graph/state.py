@@ -1,11 +1,22 @@
+
 from typing import Literal, Required, TypedDict
 
 MAX_REVIEW_ATTEMPTS = 2
 
+AgentName = Literal[
+    "research",
+    "itinerary",
+    "budget",
+    "review",
+    "finish",
+    "ask_user",
+]
+
+
 class VoyageAIState(TypedDict, total=False):
     """Shared state for the VoyageAI agent workflow."""
 
-    # Mandatory workflow identifiers
+    # Workflow identification
     travel_request_id: Required[int]
     workflow_status: Required[
         Literal[
@@ -22,16 +33,32 @@ class VoyageAIState(TypedDict, total=False):
 
     # Agent outputs
     research_results: list[dict]
-    itinerary: list[dict]
+    itinerary: dict | None
     budget_breakdown: dict | None
     review_feedback: dict | None
 
-    # Workflow control
-    review_attempts: int
+    # Dynamic delegation
+    delegation_plan: list[dict]
     current_task: str | None
-    next_agent: str | None
+    next_agent: AgentName | None
     completed_agents: list[str]
-    clarification_questions: list[str]
+
+    # Review and revision management
+    review_attempts: int
+    revision_target: str | None
+
+    # Human-in-the-loop management
+    requires_user_input: bool
     requires_user_approval: bool
+    approval_status: Literal[
+        "not_required",
+        "pending",
+        "approved",
+        "rejected",
+    ]
+    clarification_questions: list[str]
+    user_response: str | None
+
+    # Error handling and observability
     error_message: str | None
     execution_log: list[dict]
