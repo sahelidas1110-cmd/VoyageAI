@@ -682,3 +682,58 @@ def test_resume_workflow_with_wrong_request_id_returns_404(test_client):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Workflow execution not found."
+
+def test_get_workflow_result_endpoint(test_client):
+    """API should return agent results from a workflow checkpoint."""
+
+    payload = {
+        "destination": "Japan",
+        "trip_duration_days": 7,
+        "number_of_adults": 2,
+        "number_of_children": 0,
+        "number_of_infants": 0,
+    }
+
+    create_response = test_client.post(
+        "/api/v1/travel-requests",
+        json=payload,
+    )
+    request_id = create_response.json()["id"]
+
+    start_response = test_client.post(
+        f"/api/v1/travel-requests/{request_id}/workflows"
+    )
+    execution_id = start_response.json()["id"]
+
+    checkpoint_state = {
+        "workflow_status": "completed",
+        "research_results": [{"destination": "Japan"}],
+        "itinerary": {"days": []},
+        "budget_breakdown": {"total": 1500},
+        "review_feedback": {"review_status": "approved"},
+        "clarification_questions": [],
+        "approval_status": "approved",
+        "error_message": None,
+    }
+
+    from types import SimpleNamespace
+
+    test_client.mock_workflow_manager.graph.get_state.return_value = (
+        SimpleNamespace(values=checkpoint_state)
+    )
+
+    response = test_client.get(
+        f"/api/v1/travel-requests/{request_id}/workflows/"
+        f"{execution_id}/result"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == checkpoint_state
+
+    test_client.mock_workflow_manager.graph.get_state.assert_called_once_with(
+        {
+            "configurable": {
+                "thread_id": start_response.json()["thread_id"],
+            }
+        }
+    )

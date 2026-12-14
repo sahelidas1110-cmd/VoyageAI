@@ -27,6 +27,7 @@ from voyageai.services.workflow_service import (
     serialize_travel_request,
     get_workflow_execution_service,
     resume_workflow,
+    get_workflow_result,
 )
 
 
@@ -278,3 +279,31 @@ def resume_workflow_endpoint(
     db.refresh(execution)
 
     return WorkflowExecutionResponse.model_validate(execution)
+
+@router.get(
+    "/travel-requests/{request_id}/workflows/{execution_id}/result",
+    tags=["Workflows"],
+)
+def get_workflow_result_endpoint(
+    request_id: int,
+    execution_id: int,
+    db: DatabaseSession,
+    workflow_manager: WorkflowManager = Depends(get_workflow_manager),
+) -> dict:
+    """Retrieve generated results from a workflow checkpoint."""
+
+    execution = get_workflow_execution_service(
+        db=db,
+        execution_id=execution_id,
+    )
+
+    if execution is None or execution.travel_request_id != request_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workflow execution not found.",
+        )
+
+    return get_workflow_result(
+        workflow_manager=workflow_manager,
+        thread_id=execution.thread_id,
+    )

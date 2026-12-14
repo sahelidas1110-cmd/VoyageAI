@@ -259,3 +259,33 @@ def resume_workflow(
     )
 
     return result
+
+def get_workflow_result(
+    workflow_manager: WorkflowManager,
+    thread_id: str,
+) -> dict:
+    """Retrieve selected agent outputs from a workflow checkpoint."""
+
+    config = {
+        "configurable": {
+            "thread_id": thread_id,
+        }
+    }
+
+    checkpoint = workflow_manager.graph.get_state(config)
+    state = checkpoint.values
+
+    return {
+        "workflow_status": state.get("workflow_status"),
+        "research_results": state.get("research_results", []),
+        "itinerary": state.get("itinerary"),
+        "budget_breakdown": state.get("budget_breakdown"),
+        "review_feedback": state.get("review_feedback"),
+        "clarification_questions": state.get(
+            "clarification_questions", []
+        ),
+        "approval_status": state.get(
+            "approval_status", "not_required"
+        ),
+        "error_message": state.get("error_message"),
+    }

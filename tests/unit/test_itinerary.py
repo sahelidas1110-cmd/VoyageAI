@@ -126,3 +126,31 @@ def test_itinerary_node_preserves_existing_state():
     assert result["execution_log"][0]["agent"] == "supervisor"
     assert result["execution_log"][1]["agent"] == "research"
     assert result["itinerary"]["destination"] == "Kyoto, Japan"
+
+
+def test_itinerary_agent_registers_google_maps_tools():
+    """Verify that the Itinerary Agent registers both Google Maps tools."""
+
+    from voyageai.agents.itinerary import create_itinerary_agent
+    from voyageai.integrations.google_maps.tools import (
+        search_attractions,
+        calculate_travel_route,
+    )
+
+    with patch(
+        "voyageai.agents.itinerary.get_itinerary_model"
+    ) as mock_model, patch(
+        "voyageai.agents.itinerary.create_agent"
+    ) as mock_create_agent:
+
+        mock_create_agent.return_value = MagicMock()
+
+        create_itinerary_agent()
+
+    mock_create_agent.assert_called_once()
+
+    agent_arguments = mock_create_agent.call_args.kwargs
+    registered_tools = agent_arguments["tools"]
+
+    assert search_attractions in registered_tools
+    assert calculate_travel_route in registered_tools

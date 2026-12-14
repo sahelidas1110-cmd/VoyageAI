@@ -294,3 +294,40 @@ def test_resume_workflow(db_session):
 
     db_session.refresh(execution)
     assert execution.status == "completed"
+
+def test_get_workflow_result():
+    from types import SimpleNamespace
+
+    from voyageai.services.workflow_service import get_workflow_result
+
+    workflow_manager = MagicMock()
+
+    checkpoint_state = {
+        "workflow_status": "completed",
+        "research_results": [{"destination": "Kyoto"}],
+        "itinerary": {"days": []},
+        "budget_breakdown": {"total": 1500},
+        "review_feedback": {"review_status": "approved"},
+        "clarification_questions": [],
+        "approval_status": "approved",
+        "error_message": None,
+    }
+
+    workflow_manager.graph.get_state.return_value = SimpleNamespace(
+        values=checkpoint_state
+    )
+
+    result = get_workflow_result(
+        workflow_manager=workflow_manager,
+        thread_id="test-thread-123",
+    )
+
+    assert result == checkpoint_state
+
+    workflow_manager.graph.get_state.assert_called_once_with(
+        {
+            "configurable": {
+                "thread_id": "test-thread-123",
+            }
+        }
+    )

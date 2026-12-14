@@ -8,6 +8,11 @@ from voyageai.schemas.agent_outputs import ItineraryResult
 
 from voyageai.graph.state import VoyageAIState
 
+from voyageai.integrations.google_maps.tools import (
+    search_attractions,
+    calculate_travel_route,
+)
+
 def get_itinerary_model() -> ChatOpenAI:
     """Initialize and return the Itinerary Agent's language model."""
 
@@ -30,8 +35,11 @@ def create_itinerary_agent():
 
     return create_agent(
         model=get_itinerary_model(),
-        tools=[],
-        system_prompt=(
+        tools=[
+            search_attractions,
+            calculate_travel_route,
+        ],
+                system_prompt=(
             "You are the Itinerary Agent of VoyageAI, "
             "an AI-powered travel planning system. "
             "Your responsibility is to create practical, "
@@ -45,6 +53,19 @@ def create_itinerary_agent():
             "Do not invent verified travel information. "
             "If information is unavailable, make reasonable "
             "suggestions and clearly distinguish assumptions. "
+            "Use the search_attractions tool when you need to "
+            "identify real attractions or obtain their geographic "
+            "coordinates. "
+            "Use the calculate_travel_route tool to estimate "
+            "travel distance and duration between selected "
+            "attractions when planning daily activities. "
+            "Use coordinates returned by search_attractions "
+            "rather than inventing coordinates. "
+            "Avoid unnecessary repeated searches and route calls. "
+            "Include available route information in the "
+            "route_details field for the relevant travel day. "
+            "If a route cannot be calculated, do not invent "
+            "distance or duration information. "
             "Return the itinerary in the required structured format. "
             "Ensure the number of planned days matches the "
             "requested trip duration."
