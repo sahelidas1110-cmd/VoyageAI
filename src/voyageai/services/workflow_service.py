@@ -12,8 +12,15 @@ from voyageai.database.repository import (
     get_travel_request_by_id,
     update_workflow_execution,
     get_workflow_execution_by_id,
-)
+    get_workflow_executions_by_request_id,
+    )
+
 from langgraph.types import Command
+
+from voyageai.schemas.agent_outputs import ClarificationQuestion
+
+
+    
 
 def create_workflow_execution_service(
     db: Session,
@@ -215,6 +222,23 @@ def resume_workflow(
     if execution.thread_id != thread_id:
         raise ValueError("Workflow thread ID mismatch.")
 
+    print("DATABASE WORKFLOW STATUS:", execution.status)
+
+    config = {
+        "configurable": {
+            "thread_id": thread_id,
+        }
+    }
+
+    checkpoint = workflow_manager.graph.get_state(config)
+
+    print(
+        "LANGGRAPH WORKFLOW STATUS:",
+        checkpoint.values.get("workflow_status"),
+    )
+
+    print("ACTIVE INTERRUPTS:", checkpoint.tasks)
+
     if execution.status != "awaiting_user":
         raise ValueError(
             "Workflow is not waiting for user input or approval."
@@ -260,6 +284,7 @@ def resume_workflow(
 
     return result
 
+
 def get_workflow_result(
     workflow_manager: WorkflowManager,
     thread_id: str,
@@ -275,17 +300,36 @@ def get_workflow_result(
     checkpoint = workflow_manager.graph.get_state(config)
     state = checkpoint.values
 
+    clarification_questions = state.get(
+        "clarification_questions", []
+    )
+
     return {
         "workflow_status": state.get("workflow_status"),
         "research_results": state.get("research_results", []),
         "itinerary": state.get("itinerary"),
         "budget_breakdown": state.get("budget_breakdown"),
         "review_feedback": state.get("review_feedback"),
-        "clarification_questions": state.get(
-            "clarification_questions", []
-        ),
+        "clarification_questions": [
+            question.model_dump(mode="json")
+            if isinstance(question, ClarificationQuestion)
+            else question
+            for question in clarification_questions
+        ],
         "approval_status": state.get(
             "approval_status", "not_required"
         ),
         "error_message": state.get("error_message"),
     }
+
+
+def get_workflow_executions_service(
+    db: Session,
+    travel_request_id: int,
+) -> list[WorkflowExecutionModel]:
+    """Retrieve all workflow executions for a travel request."""
+
+    return get_workflow_executions_by_request_id(
+        db=db,
+        travel_request_id=travel_request_id,
+    )

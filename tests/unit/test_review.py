@@ -101,3 +101,65 @@ def test_review_node_preserves_existing_workflow_state():
     ]
     assert result["execution_log"][0]["agent"] == "research"
     assert result["execution_log"][-1]["review_status"] == "revision_required"
+
+
+def test_review_node_handles_incomplete_budget():
+    """Verify that incomplete budget estimates are reflected in review."""
+
+    review_result = ReviewResult(
+        is_approved=False,
+        review_status="revision_required",
+        overall_feedback=(
+            "The budget cannot be fully evaluated because "
+            "some daily expense estimates are missing."
+        ),
+        issues=["Day 2 food cost is unavailable."],
+        recommendations=[
+            "Complete the missing daily expense estimates."
+        ],
+        budget_within_limit=None,
+        itinerary_feasible=True,
+    )
+
+    mock_agent = MagicMock()
+    mock_agent.invoke.return_value = {
+        "structured_response": review_result
+    }
+
+    state = {
+        "travel_request": {
+            "destination": "Japan",
+            "total_budget": "100000",
+        },
+        "research_results": [],
+        "itinerary": {
+            "daily_plans": [
+                {"day_number": 1},
+                {"day_number": 2},
+            ]
+        },
+        "budget_breakdown": {
+            "total_estimated_cost": None,
+            "budget_limit": "100000",
+            "missing_cost_items": ["Day 2: food_cost"],
+        },
+        "completed_agents": ["research", "itinerary", "budget"],
+        "execution_log": [],
+    }
+
+    with patch(
+        "voyageai.agents.review.create_review_agent",
+        return_value=mock_agent,
+    ):
+        result = review_node(state)
+
+    assert result["review_feedback"]["budget_within_limit"] is None
+    assert result["review_feedback"]["is_approved"] is False
+    assert result["review_feedback"]["review_status"] == "revision_required"
+
+    assert (
+        "Day 2: food_cost"
+        in str(mock_agent.invoke.call_args.args[0])
+    )
+
+    assert result["completed_agents"][-1] == "review"

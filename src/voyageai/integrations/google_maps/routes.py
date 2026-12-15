@@ -27,6 +27,8 @@ def compute_route(
     origin_longitude: float,
     destination_latitude: float,
     destination_longitude: float,
+    origin: str,
+    destination: str,
     travel_mode: str = "DRIVE",
 ) -> dict | None:
     """Calculate a route between two geographic coordinates."""
@@ -110,15 +112,31 @@ def compute_route(
     route = routes[0]
 
     duration = route.get("duration", "0s")
+
     duration_seconds = float(duration.rstrip("s"))
+
+    hours, remainder = divmod(int(duration_seconds), 3600)
+    minutes = remainder // 60
+
+    if hours and minutes:
+        formatted_duration = f"{hours} hr {minutes} min"
+    elif hours:
+        formatted_duration = f"{hours} hr"
+    else:
+        formatted_duration = f"{minutes} min"
+        
+     
 
     distance_meters = route.get("distanceMeters", 0)
 
     return {
+        "origin": origin,
+        "destination": destination,
         "distance_meters": distance_meters,
         "distance_km": round(distance_meters / 1000, 2),
         "duration": duration,
         "duration_seconds": duration_seconds,
+        "formatted_duration": formatted_duration,
         "encoded_polyline": route.get(
             "polyline", {}
         ).get("encodedPolyline"),

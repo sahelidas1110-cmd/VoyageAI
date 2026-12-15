@@ -166,6 +166,10 @@ def research_node(state: VoyageAIState) -> dict:
 
     agent = create_research_agent()
 
+    print("\n===== RESEARCH TASK DEBUG =====")
+    print(research_task)
+    print("===== END RESEARCH TASK =====\n")
+
     result = agent.invoke(
         {
             "messages": [

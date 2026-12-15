@@ -154,3 +154,52 @@ def test_itinerary_agent_registers_google_maps_tools():
 
     assert search_attractions in registered_tools
     assert calculate_travel_route in registered_tools
+
+
+def test_itinerary_day_calculates_daily_cost_from_categories():
+    """Verify that daily cost is the sum of all five expense categories."""
+
+    day = ItineraryDay(
+        day_number=1,
+        location="Zurich",
+        accommodation_cost=100,
+        transportation_cost=20,
+        food_cost=40,
+        activities_cost=30,
+        miscellaneous_cost=10,
+    )
+
+    assert day.estimated_daily_cost == 200
+
+
+def test_itinerary_day_daily_cost_is_none_when_category_is_unavailable():
+    """Verify that incomplete expense data does not produce a misleading total."""
+
+    day = ItineraryDay(
+        day_number=1,
+        location="Zurich",
+        accommodation_cost=100,
+        transportation_cost=20,
+        food_cost=40,
+        activities_cost=None,
+        miscellaneous_cost=10,
+    )
+
+    assert day.estimated_daily_cost is None
+
+
+def test_itinerary_day_does_not_trust_llm_daily_total():
+    """Verify that the calculated total overrides an inconsistent LLM estimate."""
+
+    day = ItineraryDay(
+        day_number=1,
+        location="Zurich",
+        accommodation_cost=100,
+        transportation_cost=20,
+        food_cost=40,
+        activities_cost=30,
+        miscellaneous_cost=10,
+        estimated_daily_cost=999,
+    )
+
+    assert day.estimated_daily_cost == 200

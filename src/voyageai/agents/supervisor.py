@@ -1,8 +1,11 @@
 from langchain_openai import ChatOpenAI
 
 from voyageai.core.config import get_settings
-from voyageai.schemas.agent_outputs import SupervisorDecision
 
+from voyageai.schemas.agent_outputs import (
+    ClarificationQuestion,
+    SupervisorDecision,
+)
 from langchain_core.prompts import ChatPromptTemplate
 
 from voyageai.graph.state import (
@@ -88,7 +91,14 @@ REVIEW:
 
 USER INTERACTION:
 - Select ask_user when essential clarification is needed.
-- Populate clarification_questions with specific questions.
+- Populate clarification_questions with structured questions.
+- Every clarification question must contain:
+  1. field: The exact TravelRequest field name that needs clarification.
+  2. question: A clear question to display to the user.
+- Use "requested_changes" as the field when asking
+  the user to describe modifications to a rejected plan
+  or unresolved review issues.
+- Never invent field names.
 - Set requires_user_input to True when user input is needed.
 - Set requires_user_approval to True when explicit
   approval of the proposed plan is needed.
@@ -167,26 +177,68 @@ def get_supervisor_chain():
 def supervisor_node(state: VoyageAIState) -> dict:
     """Execute the Supervisor and update the workflow state."""
 
-    if (
-        state.get("approval_status") == "rejected"
-        and state.get("next_agent") == "finish"
-    ):
-        raise ValueError(
-            "Workflow cannot finish after user rejection."
-        )
+    user_response = state.get("user_response") or {}
+
+    review_feedback = state.get("review_feedback") or {}
+    review_status = review_feedback.get("review_status")
 
     if state.get("approval_status") == "rejected":
+        if not user_response.get("requested_changes"):
+            return {
+                "next_agent": "ask_user",
+                "current_task": (
+                    "Ask the user what changes they would like "
+                    "to make to the rejected travel plan."
+                ),
+                "requires_user_input": True,
+                "requires_user_approval": False,
+                "clarification_questions": [
+                    ClarificationQuestion(
+                        field="requested_changes",
+                        question=(
+                            "What changes would you like us to make "
+                            "to the proposed travel plan?"
+                        ),
+                    )
+                ],
+                "revision_target": None,
+                "review_attempts": state.get("review_attempts", 0),
+                "workflow_status": "awaiting_user",
+                "execution_log": state.get("execution_log", []) + [
+                    {
+                        "agent": "supervisor",
+                        "decision": "ask_user",
+                        "reasoning": (
+                            "The user rejected the proposed travel plan."
+                        ),
+                        "task": "Collect the user's requested changes.",
+                        "revision_target": None,
+                    }
+                ],
+            }
+        
+    # Handle a plan rejected by the Review Agent.
+    if (
+        state.get("next_agent") == "review"
+        and review_status == "rejected"
+    ):
         return {
             "next_agent": "ask_user",
             "current_task": (
-                "Ask the user what changes they would like "
-                "to make to the rejected travel plan."
+                "The Review Agent has rejected the travel plan. "
+                "Ask the user how they would like to proceed."
             ),
             "requires_user_input": True,
             "requires_user_approval": False,
             "clarification_questions": [
-                "What changes would you like us to make "
-                "to the proposed travel plan?"
+                ClarificationQuestion(
+                    field="requested_changes",
+                    question=(
+                        "The Review Agent found fundamental problems "
+                        "with the proposed travel plan. What changes "
+                        "would you like us to make?"
+                    ),
+                )
             ],
             "revision_target": None,
             "review_attempts": state.get("review_attempts", 0),
@@ -195,9 +247,44 @@ def supervisor_node(state: VoyageAIState) -> dict:
                 {
                     "agent": "supervisor",
                     "decision": "ask_user",
-                    "reasoning": "The user rejected the proposed travel plan.",
+                    "reasoning": (
+                        "The Review Agent rejected the proposed plan."
+                    ),
                     "task": "Collect the user's requested changes.",
                     "revision_target": None,
+                }
+            ],
+        }
+
+    # Route submitted user modifications to the Itinerary Agent.
+    itinerary_instructions = state.get("itinerary_instructions") or {}
+
+    if (
+        state.get("next_agent") == "ask_user"
+        and itinerary_instructions.get("user_clarification")
+    ):
+        return {
+            "next_agent": "itinerary",
+            "current_task": (
+                "Revise the itinerary according to the user's "
+                "clarification and the Supervisor's clarification context."
+            ),
+            "requires_user_input": False,
+            "requires_user_approval": False,
+            "clarification_questions": [],
+            "revision_target": "itinerary",
+            "review_attempts": state.get("review_attempts", 0),
+            "workflow_status": "running",
+            "execution_log": state.get("execution_log", []) + [
+                {
+                    "agent": "supervisor",
+                    "decision": "itinerary",
+                    "reasoning": (
+                        "The user submitted itinerary-related modifications. "
+                        "The Itinerary Agent must incorporate them."
+                    ),
+                    "task": "Apply the user's itinerary clarification.",
+                    "revision_target": "itinerary",
                 }
             ],
         }
@@ -213,6 +300,14 @@ def supervisor_node(state: VoyageAIState) -> dict:
 
     next_agent = decision.next_agent
     current_task = decision.task_description
+
+    if (
+        next_agent == "finish"
+        and state.get("approval_status") == "rejected"
+    ):
+        raise ValueError(
+            "Workflow cannot finish after user rejection"
+        )
 
     review_feedback = state.get("review_feedback") or {}
     review_status = review_feedback.get("review_status")
@@ -230,17 +325,13 @@ def supervisor_node(state: VoyageAIState) -> dict:
             "Workflow cannot finish while user approval is pending."
         )
 
-    if (
-        next_agent == "finish"
-        and state.get("approval_status") == "rejected"
-    ):
-        raise ValueError(
-            "Workflow cannot finish after user rejection."
-        )
+
+
     
     requires_user_input = decision.requires_user_input
     clarification_questions = decision.clarification_questions
     revision_target = decision.revision_target
+    requires_user_approval = decision.requires_user_approval
 
     is_revision = (
         state.get("next_agent") == "review"
@@ -255,10 +346,16 @@ def supervisor_node(state: VoyageAIState) -> dict:
                 "Ask the user how to proceed with the unresolved review issues."
             )
             requires_user_input = True
+            requires_user_approval = False
             clarification_questions = [
-                "The travel plan still has unresolved review issues "
-                "after the maximum number of automatic revision attempts. "
-                "How would you like to proceed?"
+                ClarificationQuestion(
+                    field="requested_changes",
+                    question=(
+                        "The travel plan still has unresolved review issues "
+                        "after the maximum number of automatic revision attempts. "
+                        "How would you like to proceed?"
+                    ),
+                )
             ]
             revision_target = None
         else:
@@ -273,15 +370,12 @@ def supervisor_node(state: VoyageAIState) -> dict:
     else:
         workflow_status = "running"
 
+
     return {
         "next_agent": next_agent,
         "current_task": current_task,
         "requires_user_input": requires_user_input,
-        "requires_user_approval": (
-            decision.requires_user_approval
-            if next_agent != "ask_user" or not is_revision
-            else False
-        ),
+        "requires_user_approval": requires_user_approval,
         "clarification_questions": clarification_questions,
         "revision_target": revision_target,
         "review_attempts": review_attempts,
@@ -297,8 +391,7 @@ def supervisor_node(state: VoyageAIState) -> dict:
         ],
         "approval_status": (
             "pending"
-            if next_agent == "ask_user"
-            and decision.requires_user_approval
+            if next_agent == "ask_user" and requires_user_approval
             else state.get("approval_status", "not_required")
         ),
     }

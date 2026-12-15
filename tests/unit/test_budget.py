@@ -4,6 +4,7 @@ import pytest
 
 from voyageai.agents.budget import (
     budget_node,
+    aggregate_itinerary_budget,
     calculate_total_budget,
     compare_budget_with_limit,
     create_budget_agent,
@@ -88,45 +89,57 @@ def test_budget_agent_registers_calculation_tools():
     assert agent is not None
 
 
+
 def test_budget_node_updates_workflow_state():
-    """Verify that the budget node stores its result in shared state."""
-
-    budget_result = BudgetBreakdown(
-        currency="USD",
-        accommodation_cost=300,
-        transportation_cost=100,
-        food_cost=150,
-        activities_cost=80,
-        miscellaneous_cost=40,
-        total_estimated_cost=670,
-        budget_limit=800,
-        remaining_budget=130,
-        exceeded_budget=False,
-        excess_amount=0,
-    )
-
-    mock_agent = MagicMock()
-    mock_agent.invoke.return_value = {"structured_response": budget_result}
+    """Verify that the budget node aggregates itinerary expenses."""
 
     state = {
-        "travel_request": {"destination": "Japan"},
-        "research_results": [{"destination": "Japan"}],
-        "itinerary": {"destination": "Japan", "total_days": 5},
-        "current_task": "Estimate the travel budget.",
+        "travel_request": {
+            "destination": "Japan",
+            "currency": "USD",
+            "total_budget": "800",
+        },
+        "itinerary": {
+            "destination": "Japan",
+            "total_days": 2,
+            "daily_plans": [
+                {
+                    "day_number": 1,
+                    "accommodation_cost": "150",
+                    "transportation_cost": "40",
+                    "food_cost": "75",
+                    "activities_cost": "40",
+                    "miscellaneous_cost": "20",
+                },
+                {
+                    "day_number": 2,
+                    "accommodation_cost": "150",
+                    "transportation_cost": "60",
+                    "food_cost": "75",
+                    "activities_cost": "40",
+                    "miscellaneous_cost": "20",
+                },
+            ],
+        },
         "completed_agents": [],
         "execution_log": [],
     }
 
-    with patch(
-        "voyageai.agents.budget.create_budget_agent",
-        return_value=mock_agent,
-    ):
-        result = budget_node(state)
+    result = budget_node(state)
 
-    assert result["budget_breakdown"]["total_estimated_cost"] == "670"
+    budget = result["budget_breakdown"]
+
+    assert budget["total_estimated_cost"] == "670"
+    assert budget["accommodation_cost"] == "300"
+    assert budget["transportation_cost"] == "100"
+    assert budget["food_cost"] == "150"
+    assert budget["activities_cost"] == "80"
+    assert budget["miscellaneous_cost"] == "40"
+    assert budget["remaining_budget"] == "130"
+
     assert result["completed_agents"] == ["budget"]
     assert result["execution_log"][-1]["agent"] == "budget"
-    mock_agent.invoke.assert_called_once()
+
 
 
 def test_budget_node_rejects_missing_travel_request():
@@ -136,38 +149,216 @@ def test_budget_node_rejects_missing_travel_request():
         budget_node({"travel_request": None})
 
 
+
 def test_budget_node_preserves_existing_workflow_state():
-    """Verify that existing completed agents and execution logs are preserved."""
-
-    budget_result = BudgetBreakdown(
-        currency="USD",
-        accommodation_cost=300,
-        transportation_cost=100,
-        food_cost=150,
-        activities_cost=80,
-        miscellaneous_cost=40,
-        total_estimated_cost=670,
-    )
-
-    mock_agent = MagicMock()
-    mock_agent.invoke.return_value = {"structured_response": budget_result}
+    """Verify that existing workflow information is preserved."""
 
     state = {
-        "travel_request": {"destination": "Japan"},
+        "travel_request": {
+            "destination": "Japan",
+            "currency": "USD",
+        },
+        "itinerary": {
+            "destination": "Japan",
+            "total_days": 1,
+            "daily_plans": [
+                {
+                    "day_number": 1,
+                    "accommodation_cost": "100",
+                    "transportation_cost": "20",
+                    "food_cost": "40",
+                    "activities_cost": "30",
+                    "miscellaneous_cost": "10",
+                }
+            ],
+        },
         "completed_agents": ["research", "itinerary"],
-        "execution_log": [{"agent": "research", "status": "completed"}],
+        "execution_log": [
+            {"agent": "research", "status": "completed"},
+        ],
     }
 
-    with patch(
-        "voyageai.agents.budget.create_budget_agent",
-        return_value=mock_agent,
-    ):
-        result = budget_node(state)
+    result = budget_node(state)
 
     assert result["completed_agents"] == [
         "research",
         "itinerary",
         "budget",
     ]
+
     assert result["execution_log"][0]["agent"] == "research"
     assert result["execution_log"][-1]["agent"] == "budget"
+    assert result["budget_breakdown"]["total_estimated_cost"] == "200"
+
+
+def test_budget_breakdown_allows_missing_budget_limit():
+    """Verify budget comparison fields can remain empty."""
+
+    result = BudgetBreakdown(
+        currency="CHF",
+        accommodation_cost=1200,
+        transportation_cost=300,
+        food_cost=400,
+        activities_cost=250,
+        miscellaneous_cost=150,
+        total_estimated_cost=2300,
+    )
+
+    assert result.budget_limit is None
+    assert result.remaining_budget is None
+    assert result.exceeded_budget is None
+    assert result.excess_amount is None
+
+
+def test_aggregate_itinerary_budget():
+    """Verify daily expenses are aggregated into overall categories."""
+
+    itinerary = {
+        "daily_plans": [
+            {
+                "day_number": 1,
+                "accommodation_cost": "100",
+                "transportation_cost": "20",
+                "food_cost": "40",
+                "activities_cost": "30",
+                "miscellaneous_cost": "10",
+            },
+            {
+                "day_number": 2,
+                "accommodation_cost": "100",
+                "transportation_cost": "30",
+                "food_cost": "40",
+                "activities_cost": "20",
+                "miscellaneous_cost": "10",
+            },
+        ]
+    }
+
+    result = aggregate_itinerary_budget(
+        itinerary=itinerary,
+        currency="CHF",
+        budget_limit="500",
+    )
+
+    assert result.accommodation_cost == 200
+    assert result.transportation_cost == 50
+    assert result.food_cost == 80
+    assert result.activities_cost == 50
+    assert result.miscellaneous_cost == 20
+
+    assert result.total_estimated_cost == 400
+    assert result.remaining_budget == 100
+    assert result.exceeded_budget is False
+    assert result.missing_cost_items == []
+
+
+def test_aggregate_itinerary_budget_with_missing_costs():
+    """Verify incomplete daily costs do not produce a complete trip total."""
+
+    itinerary = {
+        "daily_plans": [
+            {
+                "day_number": 1,
+                "accommodation_cost": "100",
+                "transportation_cost": "20",
+                "food_cost": "40",
+                "activities_cost": "30",
+                "miscellaneous_cost": "10",
+            },
+            {
+                "day_number": 2,
+                "accommodation_cost": "100",
+                "transportation_cost": "30",
+                "food_cost": None,
+                "activities_cost": "20",
+                "miscellaneous_cost": "10",
+            },
+        ]
+    }
+
+    result = aggregate_itinerary_budget(
+        itinerary=itinerary,
+        currency="CHF",
+        budget_limit="500",
+    )
+
+    assert result.accommodation_cost == 200
+    assert result.transportation_cost == 50
+    assert result.food_cost == 40
+
+    assert result.total_estimated_cost is None
+    assert result.remaining_budget is None
+    assert result.exceeded_budget is None
+
+    assert "Day 2: food_cost" in result.missing_cost_items
+
+
+def test_aggregate_itinerary_budget_rejects_negative_costs():
+    """Verify negative daily expenses are rejected."""
+
+    itinerary = {
+        "daily_plans": [
+            {
+                "day_number": 1,
+                "accommodation_cost": "-100",
+                "transportation_cost": "20",
+                "food_cost": "40",
+                "activities_cost": "30",
+                "miscellaneous_cost": "10",
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match="Negative expense"):
+        aggregate_itinerary_budget(
+            itinerary=itinerary,
+            currency="CHF",
+        )
+
+
+
+def test_budget_node_handles_incomplete_itinerary_costs():
+    """Verify incomplete expenses are reported without a false total."""
+
+    state = {
+        "travel_request": {
+            "destination": "Japan",
+            "currency": "JPY",
+            "total_budget": "100000",
+        },
+        "itinerary": {
+            "daily_plans": [
+                {
+                    "day_number": 1,
+                    "accommodation_cost": "10000",
+                    "transportation_cost": "2000",
+                    "food_cost": "4000",
+                    "activities_cost": "3000",
+                    "miscellaneous_cost": "1000",
+                },
+                {
+                    "day_number": 2,
+                    "accommodation_cost": "10000",
+                    "transportation_cost": "2000",
+                    "food_cost": None,
+                    "activities_cost": "3000",
+                    "miscellaneous_cost": "1000",
+                },
+            ]
+        },
+        "completed_agents": [],
+        "execution_log": [],
+    }
+
+    result = budget_node(state)
+    budget = result["budget_breakdown"]
+
+    assert budget["accommodation_cost"] == "20000"
+    assert budget["transportation_cost"] == "4000"
+    assert budget["food_cost"] == "4000"
+    assert budget["total_estimated_cost"] is None
+    assert budget["remaining_budget"] is None
+    assert budget["exceeded_budget"] is None
+    assert "Day 2: food_cost" in budget["missing_cost_items"]
+
+    assert result["completed_agents"] == ["budget"]

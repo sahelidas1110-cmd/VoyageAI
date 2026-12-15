@@ -4,6 +4,8 @@ from langchain_openai import ChatOpenAI
 from voyageai.core.config import get_settings
 
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
+
 from voyageai.schemas.agent_outputs import ItineraryResult
 
 from voyageai.graph.state import VoyageAIState
@@ -39,20 +41,24 @@ def create_itinerary_agent():
             search_attractions,
             calculate_travel_route,
         ],
-                system_prompt=(
+                
+        system_prompt=(
             "You are the Itinerary Agent of VoyageAI, "
             "an AI-powered travel planning system. "
             "Your responsibility is to create practical, "
             "personalized, day-wise travel itineraries. "
+
             "Analyze the travel requirements and available "
             "research findings before planning. "
             "Organize activities logically and avoid "
             "overloading each day. "
             "Consider travel duration, traveler preferences, "
             "travel pace, accommodation, and transportation. "
+
             "Do not invent verified travel information. "
             "If information is unavailable, make reasonable "
             "suggestions and clearly distinguish assumptions. "
+
             "Use the search_attractions tool when you need to "
             "identify real attractions or obtain their geographic "
             "coordinates. "
@@ -61,16 +67,53 @@ def create_itinerary_agent():
             "attractions when planning daily activities. "
             "Use coordinates returned by search_attractions "
             "rather than inventing coordinates. "
+            "Always pass the exact attraction names returned "
+            "by search_attractions as the origin and destination "
+            "when calling calculate_travel_route. "
             "Avoid unnecessary repeated searches and route calls. "
             "Include available route information in the "
             "route_details field for the relevant travel day. "
             "If a route cannot be calculated, do not invent "
             "distance or duration information. "
+
+            "DAILY EXPENSE ESTIMATION RULES: "
+
+            "For every itinerary day, estimate expenses using "
+            "the following five separate categories: "
+            "accommodation_cost, transportation_cost, food_cost, "
+            "activities_cost, and miscellaneous_cost. "
+
+            "Use the traveler's requested currency. "
+            "Base estimates on available research, itinerary "
+            "activities, transportation arrangements, and "
+            "reasonable assumptions. "
+
+            "Do not invent exact or verified market prices. "
+            "If a category cannot be reasonably estimated, "
+            "leave its value null rather than inventing a number. "
+
+            "The estimated_daily_cost must equal the sum of all "
+            "five expense categories when all five are available. "
+            "Do not include unavailable costs as zero. "
+            "Do not invent a daily total when any category is unknown. "
+
+            "Accommodation expenses must represent the actual "
+            "overnight accommodation cost allocated to that day. "
+            "Avoid counting the same accommodation night twice. "
+
+            "When the user explicitly clarifies that overnight "
+            "accommodation is not required for a particular itinerary day, "
+            "set accommodation to null and accommodation_cost to Decimal zero "
+            "for that day. Treat this as a confirmed zero expense, not "
+            "as an unknown cost. Apply this instruction only to the "
+            "day or days identified by the user's clarification. "
+
             "Return the itinerary in the required structured format. "
             "Ensure the number of planned days matches the "
             "requested trip duration."
         ),
-        response_format=ItineraryResult,
+
+        response_format=ToolStrategy(ItineraryResult),
     )
 
 
@@ -85,6 +128,11 @@ def itinerary_node(state: VoyageAIState) -> dict:
         )
 
     research_results = state.get("research_results", [])
+
+    user_response = state.get("user_response")
+
+    itinerary_instructions = state.get("itinerary_instructions", {})
+    clarification_questions = state.get("clarification_questions", [])
 
     research_context = (
         research_results
@@ -106,6 +154,9 @@ def itinerary_node(state: VoyageAIState) -> dict:
                     "content": (
                         f"Travel requirements:\n{travel_request}\n\n"
                         f"Research findings:\n{research_context}\n\n"
+                        f"User clarifications:\n{user_response or 'No additional clarifications.'}\n\n"
+                        f"Itinerary-specific instructions:\n{itinerary_instructions or 'None.'}\n\n"
+                        f"Clarification questions:\n{clarification_questions or 'None.'}\n\n"
                         f"Itinerary task:\n{itinerary_task}"
                     ),
                 }

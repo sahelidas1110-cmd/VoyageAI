@@ -28,6 +28,7 @@ from voyageai.services.workflow_service import (
     get_workflow_execution_service,
     resume_workflow,
     get_workflow_result,
+    get_workflow_executions_service,
 )
 
 
@@ -211,6 +212,38 @@ def start_workflow(
     db.refresh(execution)
 
     return WorkflowExecutionResponse.model_validate(execution)
+
+@router.get(
+    "/travel-requests/{request_id}/workflows",
+    response_model=list[WorkflowExecutionResponse],
+    tags=["Workflows"],
+)
+def get_workflow_executions(
+    request_id: int,
+    db: DatabaseSession,
+) -> list[WorkflowExecutionResponse]:
+    """Retrieve all workflow executions for a travel request."""
+
+    travel_request = get_travel_request_service(
+        db=db,
+        request_id=request_id,
+    )
+
+    if travel_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Travel request not found.",
+        )
+
+    executions = get_workflow_executions_service(
+        db=db,
+        travel_request_id=request_id,
+    )
+
+    return [
+        WorkflowExecutionResponse.model_validate(execution)
+        for execution in executions
+    ]
 
 @router.get(
     "/travel-requests/{request_id}/workflows/{execution_id}",

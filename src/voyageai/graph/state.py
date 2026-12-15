@@ -1,6 +1,8 @@
 
 from typing import Literal, Required, TypedDict
 
+from voyageai.schemas.agent_outputs import ClarificationQuestion
+
 MAX_REVIEW_ATTEMPTS = 2
 
 AgentName = Literal[
@@ -34,6 +36,7 @@ class VoyageAIState(TypedDict, total=False):
     # Agent outputs
     research_results: list[dict]
     itinerary: dict | None
+    itinerary_instructions: dict | None
     budget_breakdown: dict | None
     review_feedback: dict | None
 
@@ -56,7 +59,7 @@ class VoyageAIState(TypedDict, total=False):
         "approved",
         "rejected",
     ]
-    clarification_questions: list[str]
+    clarification_questions: list[ClarificationQuestion]
     user_response: str | dict | None
 
     # Error handling and observability

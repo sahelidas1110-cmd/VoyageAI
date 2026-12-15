@@ -8,6 +8,7 @@ from voyageai.agents.review import review_node
 
 from voyageai.graph.workflow import build_workflow
 from voyageai.schemas.agent_outputs import SupervisorDecision
+from voyageai.schemas.agent_outputs import ClarificationQuestion
 
 def test_research_node_updates_shared_workflow_state(monkeypatch):
     """Research findings should be stored in the shared workflow state."""
@@ -129,35 +130,9 @@ def test_itinerary_node_consumes_research_and_updates_state(monkeypatch):
     assert "Japan" in invoked_messages[0]["content"]
 
 
-def test_budget_node_consumes_inputs_and_updates_state(monkeypatch):
-    """Budget Agent should consume research and itinerary data."""
 
-    budget_result = MagicMock()
-    budget_result.model_dump.return_value = {
-        "currency": "INR",
-        "accommodation_cost": "10000",
-        "transportation_cost": "5000",
-        "food_cost": "4000",
-        "activities_cost": "3000",
-        "miscellaneous_cost": "1000",
-        "total_estimated_cost": "23000",
-        "budget_limit": "30000",
-        "remaining_budget": "7000",
-        "exceeded_budget": False,
-        "excess_amount": "0",
-    }
-    budget_result.total_estimated_cost = "23000"
-    budget_result.currency = "INR"
-
-    mock_agent = MagicMock()
-    mock_agent.invoke.return_value = {
-        "structured_response": budget_result
-    }
-
-    monkeypatch.setattr(
-        "voyageai.agents.budget.create_budget_agent",
-        lambda: mock_agent,
-    )
+def test_budget_node_consumes_inputs_and_updates_state():
+    """Budget node should aggregate itinerary expenses into budget totals."""
 
     state = {
         "travel_request": {
@@ -172,7 +147,24 @@ def test_budget_node_consumes_inputs_and_updates_state(monkeypatch):
         "itinerary": {
             "destination": "Japan",
             "total_days": 2,
-            "daily_plans": [],
+            "daily_plans": [
+                {
+                    "day_number": 1,
+                    "accommodation_cost": "5000",
+                    "transportation_cost": "2500",
+                    "food_cost": "2000",
+                    "activities_cost": "1500",
+                    "miscellaneous_cost": "500",
+                },
+                {
+                    "day_number": 2,
+                    "accommodation_cost": "5000",
+                    "transportation_cost": "2500",
+                    "food_cost": "2000",
+                    "activities_cost": "1500",
+                    "miscellaneous_cost": "500",
+                },
+            ],
         },
         "completed_agents": ["research", "itinerary"],
         "execution_log": [],
@@ -181,18 +173,25 @@ def test_budget_node_consumes_inputs_and_updates_state(monkeypatch):
 
     result = budget_node(state)
 
-    assert result["budget_breakdown"]["currency"] == "INR"
-    assert result["budget_breakdown"]["total_estimated_cost"] == "23000"
-    assert result["budget_breakdown"]["budget_limit"] == "30000"
-    assert "budget" in result["completed_agents"]
-    assert result["execution_log"][-1]["agent"] == "budget"
+    budget = result["budget_breakdown"]
 
-    invoked_input = mock_agent.invoke.call_args.args[0]
-    message_content = invoked_input["messages"][0]["content"]
+    assert budget["currency"] == "INR"
+    assert budget["accommodation_cost"] == "10000"
+    assert budget["transportation_cost"] == "5000"
+    assert budget["food_cost"] == "4000"
+    assert budget["activities_cost"] == "3000"
+    assert budget["miscellaneous_cost"] == "1000"
+    assert budget["total_estimated_cost"] == "23000"
+    assert budget["budget_limit"] == "30000"
+    assert budget["remaining_budget"] == "7000"
+    assert budget["exceeded_budget"] is False
 
-    assert "Research findings:" in message_content
-    assert "Proposed itinerary:" in message_content
-    assert "Japan" in message_content
+    assert result["completed_agents"] == [
+        "research",
+        "itinerary",
+        "budget",
+    ]
+
 
 
 def test_review_node_evaluates_all_outputs_and_updates_state(monkeypatch):
@@ -796,7 +795,14 @@ def test_full_workflow_pauses_and_resumes_after_user_clarification(
             task_description="Ask the user for intended travel dates.",
             requires_user_input=True,
             clarification_questions=[
-                "What are your intended travel dates?"
+                ClarificationQuestion(
+                    field="start_date",
+                    question="What is your intended travel start date?",
+                ),
+                ClarificationQuestion(
+                    field="end_date",
+                    question="What is your intended travel end date?",
+                ),
             ],
         ),
         # After clarification, continue planning.
@@ -937,12 +943,20 @@ def test_full_workflow_pauses_and_resumes_after_user_clarification(
 
     assert interrupt_data["type"] == "clarification"
     assert interrupt_data["clarification_questions"] == [
-        "What are your intended travel dates?"
+        {
+            "field": "start_date",
+            "question": "What is your intended travel start date?",
+        },
+        {
+            "field": "end_date",
+            "question": "What is your intended travel end date?",
+        },
     ]
 
     # Resume the same workflow thread with the user's clarification.
     user_response = {
-        "travel_dates": "10 January to 16 January 2027",
+        "start_date": "2027-01-10",
+        "end_date": "2027-01-16",
     }
 
     result = graph.invoke(
@@ -1398,4 +1412,164 @@ def test_full_workflow_handles_user_rejection_and_modification_feedback(
         for item in captured_supervisor_inputs
     )
 
+    assert decisions == []
+
+
+def test_full_workflow_handles_review_agent_rejection(monkeypatch):
+    """The workflow should request user feedback after review rejection."""
+
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from voyageai.agents import supervisor as supervisor_module
+    from voyageai.graph import workflow as workflow_module
+
+    decisions = [
+        SupervisorDecision(
+            next_agent="research",
+            reasoning="Research the destination.",
+            task_description="Research Japan.",
+        ),
+        SupervisorDecision(
+            next_agent="itinerary",
+            reasoning="Research is complete.",
+            task_description="Create the itinerary.",
+        ),
+        SupervisorDecision(
+            next_agent="budget",
+            reasoning="The itinerary is ready.",
+            task_description="Calculate the budget.",
+        ),
+        SupervisorDecision(
+            next_agent="review",
+            reasoning="The budget is ready.",
+            task_description="Review the complete plan.",
+        ),
+    ]
+
+    class MockSupervisorChain:
+        def invoke(self, input_data):
+            return decisions.pop(0)
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "get_supervisor_chain",
+        lambda: MockSupervisorChain(),
+    )
+
+    itinerary_runs = 0
+    review_runs = 0
+
+    def mock_research_node(state):
+        return {
+            "research_results": [{"destination": "Japan"}],
+            "execution_log": state.get("execution_log", [])
+            + [{"agent": "research"}],
+        }
+
+    def mock_itinerary_node(state):
+        nonlocal itinerary_runs
+        itinerary_runs += 1
+
+        return {
+            "itinerary": {"destination": "Japan"},
+            "execution_log": state.get("execution_log", [])
+            + [{"agent": "itinerary"}],
+        }
+
+    def mock_budget_node(state):
+        return {
+            "budget_breakdown": {
+                "currency": "INR",
+                "total_estimated_cost": "30000",
+            },
+            "execution_log": state.get("execution_log", [])
+            + [{"agent": "budget"}],
+        }
+
+    def mock_review_node(state):
+        nonlocal review_runs
+        review_runs += 1
+
+        feedback = {
+            "is_approved": False,
+            "review_status": "rejected",
+            "overall_feedback": "The proposed plan is unsuitable.",
+            "issues": ["The destination is unsuitable."],
+            "recommendations": ["Reconsider the destination."],
+            "budget_within_limit": False,
+            "itinerary_feasible": False,
+        }
+
+        return {
+            "review_feedback": feedback,
+            "execution_log": state.get("execution_log", [])
+            + [{"agent": "review", "review_status": "rejected"}],
+        }
+
+    monkeypatch.setattr(
+        workflow_module, "research_node", mock_research_node
+    )
+    monkeypatch.setattr(
+        workflow_module, "itinerary_node", mock_itinerary_node
+    )
+    monkeypatch.setattr(
+        workflow_module, "budget_node", mock_budget_node
+    )
+    monkeypatch.setattr(
+        workflow_module, "review_node", mock_review_node
+    )
+
+    graph = build_workflow().compile(
+        checkpointer=InMemorySaver()
+    )
+
+    config = {
+        "configurable": {
+            "thread_id": "review-rejection-test-1"
+        }
+    }
+
+    initial_state = {
+        "travel_request_id": 7,
+        "workflow_status": "running",
+        "travel_request": {
+            "destination": "Japan",
+            "trip_duration_days": 7,
+            "number_of_adults": 2,
+            "currency": "INR",
+        },
+        "research_results": [],
+        "itinerary": None,
+        "budget_breakdown": None,
+        "review_feedback": None,
+        "completed_agents": [],
+        "execution_log": [],
+        "review_attempts": 0,
+        "approval_status": "not_required",
+        "requires_user_input": False,
+        "requires_user_approval": False,
+    }
+
+    result = graph.invoke(initial_state, config=config)
+
+    assert result["workflow_status"] == "awaiting_user"
+    assert result["next_agent"] == "ask_user"
+    assert result["requires_user_input"] is True
+    assert result["requires_user_approval"] is False
+
+    assert result["review_feedback"]["review_status"] == "rejected"
+    assert result["review_attempts"] == 0
+
+    assert "__interrupt__" in result
+
+    interrupt_data = result["__interrupt__"][0].value
+
+    assert interrupt_data["type"] == "clarification"
+    assert interrupt_data["clarification_questions"][0]["field"] == (
+        "requested_changes"
+    )
+
+    # Rejection must not trigger an automatic itinerary revision.
+    assert itinerary_runs == 1
+    assert review_runs == 1
     assert decisions == []

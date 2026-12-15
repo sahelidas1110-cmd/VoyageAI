@@ -7,6 +7,8 @@ from voyageai.database.models import (
     WorkflowExecutionModel,
 )
 
+from sqlalchemy import desc
+
 UPDATABLE_TRAVEL_REQUEST_FIELDS = frozenset(
     {
         "start_date",
@@ -162,3 +164,18 @@ def update_workflow_execution(
     db.refresh(workflow_execution)
 
     return workflow_execution
+
+def get_workflow_executions_by_request_id(
+    db: Session,
+    travel_request_id: int,
+) -> list[WorkflowExecutionModel]:
+    """Retrieve all workflow executions for a travel request."""
+
+    return (
+        db.query(WorkflowExecutionModel)
+        .filter(
+            WorkflowExecutionModel.travel_request_id == travel_request_id
+        )
+        .order_by(desc(WorkflowExecutionModel.created_at))
+        .all()
+    )

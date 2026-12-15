@@ -66,6 +66,117 @@ def compare_budget_with_limit(
     }
 
 
+def aggregate_itinerary_budget(
+    itinerary: dict,
+    currency: str,
+    budget_limit: Decimal | str | None = None,
+) -> BudgetBreakdown:
+    """Aggregate daily itinerary expenses into an overall budget.
+
+    Known daily expenses are aggregated by category.
+    Missing expenses are identified explicitly.
+    The overall total is calculated only when all daily
+    expense categories are available.
+    """
+
+    categories = {
+        "accommodation_cost": [],
+        "transportation_cost": [],
+        "food_cost": [],
+        "activities_cost": [],
+        "miscellaneous_cost": [],
+    }
+
+    missing_cost_items = []
+
+    daily_plans = itinerary.get("daily_plans", [])
+
+    if not daily_plans:
+        missing_cost_items.append("No daily itinerary is available.")
+
+    for day in daily_plans:
+        day_number = day.get("day_number", "Unknown")
+
+        for category in categories:
+            value = day.get(category)
+
+            if value is None:
+                missing_cost_items.append(
+                    f"Day {day_number}: {category}"
+                )
+                continue
+
+            amount = Decimal(str(value))
+
+            if amount < 0:
+                raise ValueError(
+                    f"Negative expense found for Day {day_number}: "
+                    f"{category}"
+                )
+
+            categories[category].append(amount)
+
+    category_totals = {
+        category: (
+            sum(values, Decimal("0"))
+            if values
+            else None
+        )
+        for category, values in categories.items()
+    }
+
+    is_complete = (
+        bool(daily_plans)
+        and not missing_cost_items
+    )
+
+    total_estimated_cost = None
+
+    if is_complete:
+        total_estimated_cost = sum(
+            category_totals.values(),
+            Decimal("0"),
+        )
+
+    parsed_budget_limit = (
+        Decimal(str(budget_limit))
+        if budget_limit is not None
+        else None
+    )
+
+    if (
+        parsed_budget_limit is not None
+        and parsed_budget_limit < 0
+    ):
+        raise ValueError("Budget limit cannot be negative.")
+
+    remaining_budget = None
+    exceeded_budget = None
+    excess_amount = None
+
+    if (
+        is_complete
+        and total_estimated_cost is not None
+        and parsed_budget_limit is not None
+    ):
+        difference = parsed_budget_limit - total_estimated_cost
+
+        remaining_budget = max(difference, Decimal("0"))
+        exceeded_budget = total_estimated_cost > parsed_budget_limit
+        excess_amount = max(-difference, Decimal("0"))
+
+    return BudgetBreakdown(
+        currency=currency,
+        **category_totals,
+        total_estimated_cost=total_estimated_cost,
+        budget_limit=parsed_budget_limit,
+        remaining_budget=remaining_budget,
+        exceeded_budget=exceeded_budget,
+        excess_amount=excess_amount,
+        missing_cost_items=missing_cost_items,
+    )
+
+
 def get_budget_model() -> ChatOpenAI:
     """Initialize and return the Budget Agent's language model."""
 
@@ -116,45 +227,32 @@ def create_budget_agent():
     )
 
 
+
 def budget_node(state: VoyageAIState) -> dict:
-    """Execute the Budget Agent and update the shared workflow state."""
+    """Aggregate itinerary expenses and update the shared workflow state."""
 
     travel_request = state.get("travel_request")
 
     if not travel_request:
         raise ValueError("Travel request is required for budget analysis.")
 
-    research_results = state.get("research_results", [])
     itinerary = state.get("itinerary")
-    current_task = state.get("current_task") or (
-        "Estimate the travel expenses using the research findings "
-        "and itinerary. Calculate the total using the budget tools."
+
+    if not itinerary:
+        raise ValueError("Itinerary is required for budget aggregation.")
+
+    currency = travel_request.get("currency")
+
+    if not currency:
+        raise ValueError("Travel currency is required for budget analysis.")
+
+    budget_limit = travel_request.get("total_budget")
+
+    budget_result = aggregate_itinerary_budget(
+        itinerary=itinerary,
+        currency=currency,
+        budget_limit=budget_limit,
     )
-
-    agent = create_budget_agent()
-
-    response = agent.invoke(
-        {
-            "messages": [
-                {
-                    "role": "user",
-                    "content": (
-                        f"Task: {current_task}\n\n"
-                        f"Travel requirements: {travel_request}\n\n"
-                        f"Research findings: {research_results}\n\n"
-                        f"Proposed itinerary: {itinerary}\n\n"
-                        "Use the calculation tool for all expense totals. "
-                        "If a numerical budget limit is provided, use the "
-                        "comparison tool. Do not confuse a budget preference "
-                        "with a numerical budget limit. Do not invent a "
-                        "currency or budget limit when either is missing."
-                    ),
-                }
-            ]
-        }
-    )
-
-    budget_result = response["structured_response"]
 
     completed_agents = state.get("completed_agents", [])
 
@@ -169,8 +267,16 @@ def budget_node(state: VoyageAIState) -> dict:
             {
                 "agent": "budget",
                 "status": "completed",
-                "total_estimated_cost": str(budget_result.total_estimated_cost),
+                "total_estimated_cost": (
+                    str(budget_result.total_estimated_cost)
+                    if budget_result.total_estimated_cost is not None
+                    else None
+                ),
                 "currency": budget_result.currency,
+                "missing_cost_count": len(
+                    budget_result.missing_cost_items
+                ),
             }
         ],
     }
+

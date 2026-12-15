@@ -4,6 +4,8 @@ from voyageai.agents.supervisor import route_to_next_agent
 from voyageai.schemas.agent_outputs import SupervisorDecision
 from voyageai.agents.supervisor import supervisor_node
 
+from voyageai.schemas.agent_outputs import ClarificationQuestion
+
 def test_supervisor_makes_research_decision():
     """Test whether the Supervisor returns a structured decision."""
 
@@ -211,8 +213,11 @@ def test_supervisor_requests_user_clarification(monkeypatch):
                 task_description="Ask the user for travel dates.",
                 requires_user_input=True,
                 clarification_questions=[
-                    "What are your intended travel dates?"
-                ],
+                    ClarificationQuestion(
+                        field="start_date",
+                        question="What is your intended travel start date?",
+                    ),
+                ]
             )
 
     monkeypatch.setattr(
@@ -232,7 +237,10 @@ def test_supervisor_requests_user_clarification(monkeypatch):
     assert updates["next_agent"] == "ask_user"
     assert updates["requires_user_input"] is True
     assert updates["clarification_questions"] == [
-        "What are your intended travel dates?"
+        ClarificationQuestion(
+            field="start_date",
+            question="What is your intended travel start date?",
+        )
     ]
     assert updates["workflow_status"] == "awaiting_user"
 
@@ -470,7 +478,10 @@ def test_supervisor_prevents_finish_after_user_rejection(monkeypatch):
         "approval_status": "rejected",
         "review_attempts": 0,
         "execution_log": [],
-    }
+        "user_response": {
+            "requested_changes": "Reduce the trip duration."
+        },
+            }
 
     with pytest.raises(
         ValueError,
@@ -515,3 +526,39 @@ def test_supervisor_sets_approval_status_pending(monkeypatch):
     assert result["next_agent"] == "ask_user"
     assert result["requires_user_approval"] is True
     assert result["approval_status"] == "pending"
+
+
+
+def test_supervisor_handles_review_agent_rejection():
+    """Test whether Review Agent rejection requests user feedback."""
+
+    state = {
+        "travel_request_id": 1,
+        "workflow_status": "running",
+        "next_agent": "review",
+        "review_feedback": {
+            "is_approved": False,
+            "review_status": "rejected",
+            "overall_feedback": "The proposed plan is unsuitable.",
+            "issues": ["The proposed destination is unsuitable."],
+            "recommendations": ["Reconsider the destination."],
+            "budget_within_limit": False,
+            "itinerary_feasible": False,
+        },
+        "review_attempts": 0,
+        "approval_status": "not_required",
+        "execution_log": [],
+    }
+
+    updates = supervisor_node(state)
+
+    assert updates["next_agent"] == "ask_user"
+    assert updates["requires_user_input"] is True
+    assert updates["requires_user_approval"] is False
+    assert updates["workflow_status"] == "awaiting_user"
+    assert updates["revision_target"] is None
+    assert updates["review_attempts"] == 0
+
+    assert updates["clarification_questions"][0].field == (
+        "requested_changes"
+    )
