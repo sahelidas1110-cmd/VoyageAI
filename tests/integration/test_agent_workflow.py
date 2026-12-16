@@ -166,6 +166,10 @@ def test_budget_node_consumes_inputs_and_updates_state():
                 },
             ],
         },
+        "flight_selection": {
+            "total_flight_cost": "10000",
+            "currency": "INR",
+        },
         "completed_agents": ["research", "itinerary"],
         "execution_log": [],
         "current_task": "Estimate the Japan travel budget.",
@@ -181,10 +185,12 @@ def test_budget_node_consumes_inputs_and_updates_state():
     assert budget["food_cost"] == "4000"
     assert budget["activities_cost"] == "3000"
     assert budget["miscellaneous_cost"] == "1000"
-    assert budget["total_estimated_cost"] == "23000"
+    assert budget["flight_cost"] == "10000"
+    assert budget["total_estimated_cost"] == "33000"
     assert budget["budget_limit"] == "30000"
-    assert budget["remaining_budget"] == "7000"
-    assert budget["exceeded_budget"] is False
+    assert budget["remaining_budget"] == "0"
+    assert budget["exceeded_budget"] is True
+    assert budget["excess_amount"] == "3000"
 
     assert result["completed_agents"] == [
         "research",
@@ -1202,12 +1208,7 @@ def test_full_workflow_handles_user_rejection_and_modification_feedback(
         ),
         # After the user provides modification instructions,
         # revise the itinerary.
-        SupervisorDecision(
-            next_agent="itinerary",
-            reasoning="The user requested itinerary modifications.",
-            task_description="Revise the itinerary according to user feedback.",
-            revision_target="itinerary",
-        ),
+        
         SupervisorDecision(
             next_agent="review",
             reasoning="The revised itinerary is ready.",

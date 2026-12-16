@@ -70,6 +70,7 @@ def aggregate_itinerary_budget(
     itinerary: dict,
     currency: str,
     budget_limit: Decimal | str | None = None,
+    flight_cost: Decimal | str | None = None,
 ) -> BudgetBreakdown:
     """Aggregate daily itinerary expenses into an overall budget.
 
@@ -138,6 +139,18 @@ def aggregate_itinerary_budget(
             Decimal("0"),
         )
 
+    parsed_flight_cost = (
+        Decimal(str(flight_cost))
+        if flight_cost is not None
+        else None
+    )
+
+    if parsed_flight_cost is not None and parsed_flight_cost < 0:
+        raise ValueError("Flight cost cannot be negative.")
+
+    if total_estimated_cost is not None and parsed_flight_cost is not None:
+        total_estimated_cost += parsed_flight_cost
+
     parsed_budget_limit = (
         Decimal(str(budget_limit))
         if budget_limit is not None
@@ -168,6 +181,7 @@ def aggregate_itinerary_budget(
     return BudgetBreakdown(
         currency=currency,
         **category_totals,
+        flight_cost=parsed_flight_cost,
         total_estimated_cost=total_estimated_cost,
         budget_limit=parsed_budget_limit,
         remaining_budget=remaining_budget,
@@ -248,10 +262,24 @@ def budget_node(state: VoyageAIState) -> dict:
 
     budget_limit = travel_request.get("total_budget")
 
+    flight_selection = state.get("flight_selection")
+    flight_cost = None
+
+    if flight_selection:
+        flight_currency = flight_selection.get("currency")
+
+        if flight_currency != currency:
+            raise ValueError(
+                "Selected flight currency must match travel request currency."
+            )
+
+        flight_cost = flight_selection.get("total_flight_cost")
+
     budget_result = aggregate_itinerary_budget(
         itinerary=itinerary,
         currency=currency,
         budget_limit=budget_limit,
+        flight_cost=flight_cost,
     )
 
     completed_agents = state.get("completed_agents", [])

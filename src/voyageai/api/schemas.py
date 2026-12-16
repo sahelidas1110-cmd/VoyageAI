@@ -15,7 +15,7 @@ from voyageai.schemas.travel import (
     TravelPurpose,
     TransportationType,
 )
-
+from voyageai.schemas.flights import FlightOption, RoundTripFlightSelection
 
 class TravelDestinationResponse(BaseModel):
     """API response representing a saved destination."""
@@ -145,3 +145,31 @@ class WorkflowResumeRequest(BaseModel):
     """Request containing the user's response to a workflow interruption."""
 
     user_response: str | dict
+
+class FlightSearchRequest(BaseModel):
+    """Request containing round-trip flight search details."""
+
+    origin: str = Field(pattern=r"^[A-Za-z]{3}$")
+    destination: str = Field(pattern=r"^[A-Za-z]{3}$")
+    outbound_date: date
+    return_date: date
+    currency: str = Field(default="INR", pattern=r"^[A-Za-z]{3}$")
+    adults: int = Field(default=1, ge=1, le=20)
+    travel_class: int = Field(default=1, ge=1, le=4)
+
+
+class FlightSearchResponse(BaseModel):
+    """Response containing available flight options."""
+
+    flights: list[FlightOption]
+
+class FlightSelectionRequest(BaseModel):
+    """Request containing the user's selected round-trip flights."""
+
+    outbound_flight: FlightOption
+    return_flight: FlightOption
+    
+class FlightSelectionResponse(BaseModel):
+    """Response containing the combined round-trip flight selection."""
+
+    selection: RoundTripFlightSelection

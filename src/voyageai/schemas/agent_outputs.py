@@ -41,6 +41,42 @@ class ResearchResult(BaseModel):
     )
 
 
+class RouteDetail(BaseModel):
+    """Travel distance and duration between two itinerary locations."""
+
+    origin: str = Field(
+        description="Starting location of the route."
+    )
+
+    destination: str = Field(
+        description="Destination location of the route."
+    )
+
+    distance_km: Decimal | None = Field(
+        default=None,
+        ge=0,
+        description="Calculated route distance in kilometers."
+    )
+
+    duration: str | None = Field(
+        default=None,
+        description="Calculated route duration, as returned by Google Maps."
+    )
+
+    travel_mode: Literal[
+        "DRIVE",
+        "WALK",
+        "BICYCLE",
+        "TRANSIT",
+    ] = Field(
+        description="Mode of transportation used for the route."
+    )
+
+    route_found: bool = Field(
+        description="Whether Google Maps successfully calculated the route."
+    )
+
+
 class ItineraryDay(BaseModel):
     """Structured itinerary details and expense estimates for one travel day."""
 
@@ -104,12 +140,12 @@ class ItineraryDay(BaseModel):
         description="Total estimated expense for this day."
     )
 
-    route_details: list[dict] = Field(
+    route_details: list[RouteDetail] = Field(
         default_factory=list,
         description=(
-            "Travel routes between planned activities, "
-            "including origin, destination, distance, "
-            "duration, and travel mode."
+            "Calculated routes between consecutive planned activities. "
+            "Include actual Google Maps results; never invent distance "
+            "or duration."
         )
     )
 
@@ -193,6 +229,12 @@ class BudgetBreakdown(BaseModel):
         description="Estimated miscellaneous expenses."
     )
 
+    flight_cost: Decimal | None = Field(
+        default=None,
+        ge=0,
+        description="Selected round-trip flight cost, if available.",
+    )
+    
     total_estimated_cost: Decimal | None = Field(
         default=None,
         ge=0,

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     tavily_api_key: str = ""
     google_maps_api_key: str = ""
+    serpapi_api_key: str = ""
 
     langsmith_api_key: str = ""
     langsmith_tracing: bool = False

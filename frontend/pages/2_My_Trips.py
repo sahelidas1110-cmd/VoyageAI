@@ -7,6 +7,9 @@ from api_client import (
     get_workflow_executions,
     resume_workflow,
     start_workflow,
+    search_outbound_flights,
+    search_return_flights,
+    select_round_trip_flights,
 )
 
 st.set_page_config(
@@ -231,6 +234,269 @@ try:
 
                 st.divider()
 
+                                
+                # Outbound flight search
+                st.subheader("Search Flights")
+
+                st.caption(
+                    "Search round-trip flight options for this trip. "
+                    "Enter the airport codes (IATA), such as CCU or NRT."
+                )
+
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    origin = st.text_input(
+                        "Departure airport",
+                        max_chars=3,
+                        key=f"flight_origin_{request_id}",
+                        placeholder="e.g. CCU",
+                    )
+
+                with col2:
+                    destination = st.text_input(
+                        "Destination airport",
+                        max_chars=3,
+                        key=f"flight_destination_{request_id}",
+                        placeholder="e.g. NRT",
+                    )
+
+                if st.button(
+                    "Search Outbound Flights",
+                    key=f"search_outbound_{request_id}",
+                ):
+                    if not origin.strip() or not destination.strip():
+                        st.error("Please enter both airport codes.")
+                    elif not trip.get("start_date") or not trip.get("end_date"):
+                        st.error("Travel dates are required for flight search.")
+                    else:
+                        flight_payload = {
+                            "origin": origin.strip().upper(),
+                            "destination": destination.strip().upper(),
+                            "outbound_date": trip["start_date"],
+                            "return_date": trip["end_date"],
+                            "currency": trip.get("currency") or "INR",
+                            "adults": trip.get("number_of_adults", 1),
+                            "travel_class": 1,
+                        }
+
+                        try:
+                            with st.spinner("Searching outbound flights..."):
+                                flights = search_outbound_flights(flight_payload)
+
+                            st.session_state[
+                                f"outbound_flights_{request_id}"
+                            ] = flights
+
+                            st.success(f"Found {len(flights)} outbound flight options.")
+
+                        except httpx.HTTPError as exc:
+                            st.error("Unable to search outbound flights.")
+                            st.caption(f"API error: {exc}")
+
+                # Display the number of previously retrieved options.
+                outbound_flights = st.session_state.get(
+                    f"outbound_flights_{request_id}",
+                    [],
+                )
+
+                
+                if outbound_flights:
+                    st.info(f"{len(outbound_flights)} outbound flight options are available.")
+
+                    def format_outbound_flight(index):
+                        flight = outbound_flights[index]
+                        segments = flight.get("segments", [])
+
+                        first_segment = segments[0]
+                        last_segment = segments[-1]
+
+                        departure = first_segment["departure_airport"]
+                        arrival = last_segment["arrival_airport"]
+
+                        airlines = ", ".join(
+                            dict.fromkeys(segment["airline"] for segment in segments)
+                        )
+
+                        return (
+                            f"{departure['airport_code']} → {arrival['airport_code']} | "
+                            f"{airlines} | "
+                            f"{flight['total_price']} {flight['currency']} | "
+                            f"{flight['total_duration_minutes']} minutes"
+                        )
+
+                    selected_outbound_index = st.selectbox(
+                        "Choose an outbound flight",
+                        options=range(len(outbound_flights)),
+                        format_func=format_outbound_flight,
+                        key=f"selected_outbound_index_{request_id}",
+                    )
+
+                    if st.button(
+                        "Select Outbound Flight",
+                        key=f"select_outbound_{request_id}",
+                    ):
+                        selected_flight = outbound_flights[selected_outbound_index]
+
+                        if not selected_flight.get("departure_token"):
+                            st.error(
+                                "This flight does not contain a departure token. "
+                                "Please select another option."
+                            )
+                        else:
+                            st.session_state[
+                                f"selected_outbound_{request_id}"
+                            ] = selected_flight
+
+                            st.success("Outbound flight selected successfully.")
+
+
+                # Return flight search
+                selected_outbound = st.session_state.get(
+                    f"selected_outbound_{request_id}"
+                )
+
+                if selected_outbound:
+                    st.divider()
+                    st.subheader("Search Return Flights")
+
+                    if st.button(
+                        "Search Return Flights",
+                        key=f"search_return_{request_id}",
+                    ):
+                        departure_token = selected_outbound.get("departure_token")
+
+                        if not departure_token:
+                            st.error(
+                                "The selected outbound flight has no departure token."
+                            )
+                        else:
+                            return_payload = {
+                                "origin": origin.strip().upper(),
+                                "destination": destination.strip().upper(),
+                                "outbound_date": trip["start_date"],
+                                "return_date": trip["end_date"],
+                                "currency": trip.get("currency") or "INR",
+                                "adults": trip.get("number_of_adults", 1),
+                                "travel_class": 1,
+                            }
+
+                            try:
+                                with st.spinner("Searching return flights..."):
+                                    return_flights = search_return_flights(
+                                        return_payload,
+                                        departure_token,
+                                    )
+
+                                st.session_state[
+                                    f"return_flights_{request_id}"
+                                ] = return_flights
+
+                                st.success(
+                                    f"Found {len(return_flights)} return flight options."
+                                )
+
+                            except httpx.HTTPError as exc:
+                                st.error("Unable to search return flights.")
+                                st.caption(f"API error: {exc}")
+
+                    return_flights = st.session_state.get(
+                        f"return_flights_{request_id}",
+                        [],
+                    )
+
+                    
+                    if return_flights:
+                        st.info(
+                            f"{len(return_flights)} return flight options are available."
+                        )
+
+                        def format_return_flight(index):
+                            flight = return_flights[index]
+                            segments = flight.get("segments", [])
+
+                            first_segment = segments[0]
+                            last_segment = segments[-1]
+
+                            departure = first_segment["departure_airport"]
+                            arrival = last_segment["arrival_airport"]
+
+                            airlines = ", ".join(
+                                dict.fromkeys(segment["airline"] for segment in segments)
+                            )
+
+                            return (
+                                f"{departure['airport_code']} → {arrival['airport_code']} | "
+                                f"{airlines} | "
+                                f"{flight['total_price']} {flight['currency']} | "
+                                f"{flight['total_duration_minutes']} minutes"
+                            )
+
+                        selected_return_index = st.selectbox(
+                            "Choose a return flight",
+                            options=range(len(return_flights)),
+                            format_func=format_return_flight,
+                            key=f"selected_return_index_{request_id}",
+                        )
+
+                        if st.button(
+                            "Select Return Flight",
+                            key=f"select_return_{request_id}",
+                        ):
+                            selected_return = return_flights[selected_return_index]
+
+                            st.session_state[
+                                f"selected_return_{request_id}"
+                            ] = selected_return
+
+                            st.success("Return flight selected successfully.")
+
+
+                # Confirm round-trip flight selection
+                selected_outbound = st.session_state.get(
+                    f"selected_outbound_{request_id}"
+                )
+
+                selected_return = st.session_state.get(
+                    f"selected_return_{request_id}"
+                )
+
+                if selected_outbound and selected_return:
+                    st.divider()
+                    st.subheader("Confirm Your Round Trip")
+
+                    if st.button(
+                        "Confirm Round Trip Flights",
+                        key=f"confirm_flights_{request_id}",
+                        type="primary",
+                    ):
+                        try:
+                            with st.spinner("Confirming your flight selection..."):
+                                flight_selection = select_round_trip_flights(
+                                    outbound_flight=selected_outbound,
+                                    return_flight=selected_return,
+                                )
+
+                            st.session_state[
+                                f"flight_selection_{request_id}"
+                            ] = flight_selection
+
+                            st.success(
+                                "Round-trip flights confirmed successfully."
+                            )
+
+                            st.metric(
+                                "Total Round-Trip Flight Cost",
+                                f"{flight_selection['total_flight_cost']} "
+                                f"{flight_selection['currency']}",
+                            )
+
+                        except httpx.HTTPError as exc:
+                            st.error("Unable to confirm the flight selection.")
+                            st.caption(f"API error: {exc}")
+
+
+
                 # Start AI workflow
                 if st.button(
                     "Plan This Trip",
@@ -241,8 +507,15 @@ try:
                         with st.spinner(
                             "VoyageAI agents are planning your trip..."
                         ):
-                            workflow = start_workflow(request_id)
+                            flight_selection = st.session_state.get(
+                                f"flight_selection_{request_id}"
+                            )
 
+                            workflow = start_workflow(
+                                request_id=request_id,
+                                flight_selection=flight_selection,
+                            )
+                            
                         execution_id = workflow["id"]
 
                         st.session_state.trip_workflows[request_id] = (

@@ -62,9 +62,31 @@ def create_itinerary_agent():
             "Use the search_attractions tool when you need to "
             "identify real attractions or obtain their geographic "
             "coordinates. "
-            "Use the calculate_travel_route tool to estimate "
-            "travel distance and duration between selected "
-            "attractions when planning daily activities. "
+            "ROUTE CALCULATION RULES: "
+
+            "For every itinerary day containing two or more "
+            "locations or activities that require movement, "
+            "calculate routes between consecutive locations. "
+
+            "First, use search_attractions to obtain the actual "
+            "coordinates of the selected locations. "
+
+            "Then call calculate_travel_route using the coordinates "
+            "returned by search_attractions. "
+
+            "Do not skip route calculation simply because the "
+            "locations are in the same city or within walking distance. "
+
+            "Include every successfully calculated route in the "
+            "route_details field of the corresponding itinerary day. "
+
+            "Preserve the actual distance_km, duration, travel_mode, "
+            "origin, destination, and route_found values returned "
+            "by the tool. "
+
+            "If a route cannot be calculated, set route_found to False "
+            "and leave distance_km and duration null. "
+            "Never invent route measurements. "
             "Use coordinates returned by search_attractions "
             "rather than inventing coordinates. "
             "Always pass the exact attraction names returned "

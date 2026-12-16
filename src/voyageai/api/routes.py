@@ -1,5 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
+import httpx
 
 from voyageai.api.dependencies import (
     DatabaseSession,
@@ -10,6 +11,10 @@ from voyageai.api.schemas import (
     TravelRequestUpdate,
     WorkflowExecutionResponse,
     WorkflowResumeRequest,
+    FlightSearchRequest,
+    FlightSearchResponse,
+    FlightSelectionRequest,
+    FlightSelectionResponse,
 )
 from voyageai.graph.manager import WorkflowManager
 from voyageai.schemas.travel import TravelRequest
@@ -31,6 +36,13 @@ from voyageai.services.workflow_service import (
     get_workflow_executions_service,
 )
 
+from voyageai.integrations.serpapi.flights import (
+    search_outbound_flights,    
+    search_return_flights,
+    build_round_trip_selection,
+)
+
+from voyageai.schemas.flights import RoundTripFlightSelection
 
 router = APIRouter()
 
@@ -44,6 +56,102 @@ def health_check() -> dict[str, str]:
         "application": "VoyageAI",
     }
 
+@router.post(
+    "/flights/outbound",
+    response_model=FlightSearchResponse,
+    tags=["Flights"],
+)
+def search_outbound_flights_endpoint(
+    payload: FlightSearchRequest,
+) -> FlightSearchResponse:
+    """Search available outbound flights."""
+
+    try:
+        flights = search_outbound_flights(
+            origin=payload.origin,
+            destination=payload.destination,
+            outbound_date=payload.outbound_date.isoformat(),
+            return_date=payload.return_date.isoformat(),
+            currency=payload.currency,
+            adults=payload.adults,
+            travel_class=payload.travel_class,
+        )
+
+        return FlightSearchResponse(flights=flights)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    except (httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Flight search provider error: {exc}",
+        ) from exc
+
+@router.post(
+    "/flights/return",
+    response_model=FlightSearchResponse,
+    tags=["Flights"],
+)
+def search_return_flights_endpoint(
+    payload: FlightSearchRequest,
+    departure_token: str,
+) -> FlightSearchResponse:
+    """Search return flights for a selected outbound flight."""
+
+    try:
+        flights = search_return_flights(
+            origin=payload.origin,
+            destination=payload.destination,
+            outbound_date=payload.outbound_date.isoformat(),
+            return_date=payload.return_date.isoformat(),
+            departure_token=departure_token,
+            currency=payload.currency,
+            adults=payload.adults,
+            travel_class=payload.travel_class,
+        )
+
+        return FlightSearchResponse(flights=flights)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    except (httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Flight search provider error: {exc}",
+        ) from exc
+
+@router.post(
+    "/flights/select",
+    response_model=FlightSelectionResponse,
+    tags=["Flights"],
+)
+def select_round_trip_flights(
+    payload: FlightSelectionRequest,
+) -> FlightSelectionResponse:
+    """Combine the user's selected outbound and return flights."""
+
+    try:
+        selection = build_round_trip_selection(
+            outbound_flight=payload.outbound_flight,
+            return_flight=payload.return_flight,
+        )
+
+        return FlightSelectionResponse(selection=selection)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+            
 @router.post(
     "/travel-requests",
     response_model=TravelRequestResponse,
@@ -168,6 +276,7 @@ def delete_travel_request(
 def start_workflow(
     request_id: int,
     db: DatabaseSession,
+    flight_selection: RoundTripFlightSelection | None = None,
     workflow_manager: WorkflowManager = Depends(get_workflow_manager),
 ) -> WorkflowExecutionResponse:
     """Start a LangGraph workflow for a saved travel request."""
@@ -200,6 +309,17 @@ def start_workflow(
         travel_request_id=request_id,
         travel_request=serialized_request,
     )
+
+    if flight_selection is not None:
+        if flight_selection.currency != serialized_request.get("currency"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Selected flight currency must match travel request currency.",
+            )
+
+        initial_state["flight_selection"] = flight_selection.model_dump(
+            mode="json"
+        )
 
     execute_workflow(
         db=db,

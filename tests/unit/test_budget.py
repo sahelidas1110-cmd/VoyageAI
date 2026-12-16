@@ -11,6 +11,10 @@ from voyageai.agents.budget import (
 )
 from voyageai.schemas.agent_outputs import BudgetBreakdown
 
+from decimal import Decimal
+
+from voyageai.agents.budget import budget_node
+
 
 def test_calculate_total_budget():
     """Verify correct calculation of total travel expenses."""
@@ -362,3 +366,74 @@ def test_budget_node_handles_incomplete_itinerary_costs():
     assert "Day 2: food_cost" in budget["missing_cost_items"]
 
     assert result["completed_agents"] == ["budget"]
+
+
+def test_budget_node_includes_selected_round_trip_flight_cost():
+    """Include the selected flight fare in the overall trip budget."""
+
+    state = {
+        "travel_request": {
+            "currency": "INR",
+            "total_budget": "30000",
+        },
+        "itinerary": {
+            "daily_plans": [
+                {
+                    "day_number": 1,
+                    "accommodation_cost": "500",
+                    "transportation_cost": "200",
+                    "food_cost": "300",
+                    "activities_cost": "400",
+                    "miscellaneous_cost": "100",
+                }
+            ]
+        },
+        "flight_selection": {
+            "total_flight_cost": "25000",
+            "currency": "INR",
+        },
+        "completed_agents": [],
+        "execution_log": [],
+    }
+
+    result = budget_node(state)
+    budget = result["budget_breakdown"]
+
+    assert Decimal(budget["accommodation_cost"]) == Decimal("500")
+    assert Decimal(budget["flight_cost"]) == Decimal("25000")
+    assert Decimal(budget["total_estimated_cost"]) == Decimal("26500")
+    assert Decimal(budget["remaining_budget"]) == Decimal("3500")
+    assert budget["exceeded_budget"] is False
+
+
+def test_budget_node_works_without_flight_selection():
+    """Preserve existing budget calculations when no flight is selected."""
+
+    state = {
+        "travel_request": {
+            "currency": "INR",
+            "total_budget": "30000",
+        },
+        "itinerary": {
+            "daily_plans": [
+                {
+                    "day_number": 1,
+                    "accommodation_cost": "500",
+                    "transportation_cost": "200",
+                    "food_cost": "300",
+                    "activities_cost": "400",
+                    "miscellaneous_cost": "100",
+                }
+            ]
+        },
+        "completed_agents": [],
+        "execution_log": [],
+    }
+
+    result = budget_node(state)
+    budget = result["budget_breakdown"]
+
+    assert budget["flight_cost"] is None
+    assert Decimal(budget["total_estimated_cost"]) == Decimal("1500")
+    assert Decimal(budget["remaining_budget"]) == Decimal("28500")
+    assert budget["exceeded_budget"] is False

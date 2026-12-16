@@ -37,8 +37,10 @@ class VoyageAIState(TypedDict, total=False):
     research_results: list[dict]
     itinerary: dict | None
     itinerary_instructions: dict | None
+    flight_selection: dict | None
     budget_breakdown: dict | None
     review_feedback: dict | None
+    
 
     # Dynamic delegation
     delegation_plan: list[dict]
