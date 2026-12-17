@@ -1,4 +1,5 @@
 
+import os
 from contextlib import contextmanager
 
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -8,7 +9,12 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 def get_checkpointer():
     """Create and manage a SQLite LangGraph checkpointer."""
 
+    checkpoint_db_path = os.getenv(
+        "CHECKPOINT_DB_PATH",
+        "voyageai_checkpoints.db",
+    )
+
     with SqliteSaver.from_conn_string(
-        "voyageai_checkpoints.db"
+        checkpoint_db_path
     ) as checkpointer:
         yield checkpointer

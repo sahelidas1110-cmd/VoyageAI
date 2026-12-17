@@ -1,0 +1,31 @@
+
+services:
+  api:
+    build: .
+    container_name: voyageai-api
+    command: uvicorn voyageai.api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/voyageai.db
+      CHECKPOINT_DB_PATH: /app/data/voyageai_checkpoints.db
+    volumes:
+      - voyageai_data:/app/data
+    restart: unless-stopped
+
+  frontend:
+    build: .
+    container_name: voyageai-frontend
+    command: streamlit run frontend/app.py --server.address 0.0.0.0 --server.port 8501
+    ports:
+      - "8501:8501"
+    environment:
+      VOYAGEAI_API_URL: http://api:8000/api/v1
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  voyageai_data:

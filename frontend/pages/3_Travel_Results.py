@@ -312,6 +312,15 @@ else:
                             f"{currency} {budget.get(key, 0)}",
                         )
 
+                # Confirmed round-trip flight fare
+                flight_cost = budget.get("flight_cost")
+
+                if flight_cost is not None:
+                    st.metric(
+                        "Confirmed Round-Trip Flight Fare",
+                        f"{currency} {flight_cost}",
+                    )
+
                 st.divider()
 
                 
