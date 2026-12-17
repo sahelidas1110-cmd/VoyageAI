@@ -22,4 +22,4 @@ ENV PYTHONPATH="/app/src"
 
 EXPOSE 8000 8501
 
-CMD ["uvicorn", "voyageai.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["/bin/sh", "-c", "alembic upgrade head && exec uvicorn voyageai.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
